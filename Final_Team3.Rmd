@@ -1,0 +1,161 @@
+---
+title: "Elk harvest as an index of mountain lion abundance in Idaho and Montana"
+author: "Team X: Owen Gibbs, Graham LeBlanc, Jack Davis"
+date: "12/18"
+output: html_document
+bibliography: BIOL3140.bib
+---
+
+## Introduction: 
+
+Mountain lions (*Puma concolor*) are among the most difficult large carnivores to monitor. They live at low densities, travel large ranges and are rarely seen, so the survey methods used for other species often don't work for them [@loonam2021]. The methods that do produce reliable estimates, such as genetic spatial capture–recapture from hair, scat and biopsy samples, need intensive fieldwork and can cost hundreds of thousands of dollars a year, money that just isn't reliably available [@beausoleil2016]. Consequently, many state wildlife agencies fall back on hunter harvest records as a rough index of lion abundance.
+
+After decades of population instability, mountain lions have recovered across Montana and now occupy their full historic range in the state [@mtfwp_lion]. Still, management of this recovered population has been difficult. Because lions could not be counted directly or tracked over time, people who cared about lions and their prey often disagreed about how hunting affected both species. The public now expects lion management to rest on objective data, and in 2019 Montana Fish, Wildlife & Parks adopted a formal monitoring strategy based on genetic field sampling [@mtfwp_lion]. Both Idaho and Montana manage lions as game animals, so knowing whether a population is stable, growing, or in decline directly affects how harvest quotas are set.
+
+One alternative to the methods already in effect is to monitor lions through their prey. In the Rocky Mountains, large ungulates like elk and mule deer are a major part of the lion diet. Elk and mule deer are also far easier to track than lions: they are surveyed regularly and harvested in large numbers every year. The harvest counts have long been recorded by individual hunting districts. If elk or mule deer abundance reliably tracks lion abundance, their population data could serve as a cheaper, more widely available indicator of lion population dynamics.
+
+This study tests whether elk harvest predicts mountain lion harvest across hunting districts in Idaho and Montana from 2007 to 2025. We use harvest data reported by hunting units (Idaho game management units and Montana hunting districts) as an index of abundance for both species. We then examine this relationship both across districts and over time, and test if the addition of mule deer harvest improves the model.
+
+## Methods:
+
+We used hunter harvest data for elk, mule deer, and mountain lions from Idaho Fish and Game and Montana Fish, Wildlife & Parks, broken down by hunting unit for 2007–2025. We removed units that were not reported and kept only units that had harvest data for all three species in a given year, which left us with 3,124 unit-years from 241 units (99 in Idaho and 142 in Montana). We log-transformed all harvest counts using log(1 + x). We then used a linear model and a linear mixed-effects model, with hunting unit and year as random effects, to test whether elk harvest, mule deer harvest, and state predicted lion harvest. Finally, we used AICc to see if adding mule deer made the model any better than elk alone.
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(message = FALSE, warning = FALSE)
+library(tidyverse)
+library(lme4)
+library(car)
+library(knitr)
+library(MuMIn)
+```
+
+### Code and Output
+
+```{r load harvest data}
+states <- c("Montana", "Idaho")
+
+harvest <- read_csv("lion_elk_muledeer_harvest.csv") %>%
+  filter(year >= 2007, year <= 2025,
+         state %in% c("Idaho", "Montana"),
+         !str_detect(unit, "not reported"))
+```
+
+```{r summary tables}
+# Table 1: statewide total harvest each year
+yearly_totals <- harvest %>%
+  group_by(state, species, year) %>%
+  summarise(total_harvest = sum(quantity, na.rm = TRUE), .groups = "drop")
+
+yearly_totals %>%
+  pivot_wider(names_from = species, values_from = total_harvest) %>%
+  kable(caption = "Table 1: Statewide total harvest each year.")
+
+# Table 2: average per year by state and species
+summary_table <- yearly_totals %>%
+  group_by(state, species) %>%
+  summarise(
+    years         = n(),
+    mean_per_year = round(mean(total_harvest), 1),
+    sd            = round(sd(total_harvest), 1),
+    min           = min(total_harvest),
+    max           = max(total_harvest),
+    .groups = "drop"
+  ) %>%
+  arrange(species, state)
+
+kable(summary_table, caption = "Table 2: Average harvest per year by state and species.")
+
+# Table 3: average per hunting unit per year, by state and species
+unit_table <- harvest %>%
+  group_by(state, species, year) %>%
+  summarise(units_reported = n(),
+            mean_per_unit  = mean(quantity, na.rm = TRUE), .groups = "drop") %>%
+  group_by(state, species) %>%
+  summarise(avg_units_reported   = round(mean(units_reported), 0),
+            avg_harvest_per_unit = round(mean(mean_per_unit), 1),
+            .groups = "drop") %>%
+  arrange(species, state)
+
+kable(unit_table, caption = "Table 3: Average harvest per hunting unit per year.")
+```
+
+```{r reshape for models}
+dat <- harvest %>%
+  mutate(species = dplyr::recode(species, "Mountain lion" = "lion",
+                                 "Elk" = "elk", "Mule deer" = "muledeer"),
+         unit_id = paste(state, unit)) %>%
+  pivot_wider(names_from = species, values_from = quantity) %>%
+  drop_na(lion, elk, muledeer) %>%
+  mutate(log_lion = log1p(lion),
+         log_elk  = log1p(elk),
+         log_mule = log1p(muledeer))
+```
+
+```{r scatter, fig.cap="Figure 1: Mountain lion harvest vs. elk and mule deer harvest in each hunting unit and year (log scale)."}
+dat %>%
+  pivot_longer(c(log_elk, log_mule), names_to = "prey", values_to = "prey_harvest") %>%
+  ggplot(aes(prey_harvest, log_lion, col = state)) +
+  geom_point(alpha = 0.3) +
+  geom_smooth(method = "lm") +
+  facet_wrap(~prey, scales = "free_x") +
+  labs(x = "log(1 + prey harvest)", y = "log(1 + lion harvest)")
+```
+
+```{r linear model}
+# state is only included if more than one state is in the data
+f <- if (n_distinct(dat$state) > 1) {
+  log_lion ~ log_elk + log_mule + state
+} else {
+  log_lion ~ log_elk + log_mule
+}
+
+lion_lm <- lm(f, data = dat)
+
+summary(lion_lm)
+
+Anova(lion_lm) %>%
+  kable(digits = 4, caption = "Table 4: Type II ANOVA for the linear model.")
+```
+
+```{r mixed effects model}
+# units and years are repeated, so both get random intercepts
+lion_lmer <- lmer(log_lion ~ log_elk + log_mule + state + (1 | unit_id) + (1 | year),
+                  data = dat, REML = FALSE)
+
+summary(lion_lmer)
+
+Anova(lion_lmer)
+
+# does adding mule deer improve on an elk-only model?
+elk_lmer <- update(lion_lmer, . ~ . - log_mule)
+AICc(elk_lmer, lion_lmer)
+```
+
+## Results:
+
+Lion harvest went up with elk harvest in both states, but mule deer harvest did not show a clear pattern (Figure 1). In the linear model, elk harvest had a significant positive effect on lion harvest (β = 0.208, p < 0.001), mule deer had a small negative effect (β = −0.047, p < 0.001), and state had no effect (p = 0.934). Although Idaho harvested more lions per year overall, both states harvested about the same number of lions per hunting unit (5.8 in Idaho vs. 5.1 in Montana; Tables 2–3), which matches the lack of a state effect. However, the model only explained about 7% of the variation in lion harvest (R² = 0.070).
+
+The mixed model, which accounted for repeated units and years, showed a weaker but still significant positive effect of elk harvest (β = 0.059, χ² = 11.91, p < 0.001). Mule deer (p = 0.193) and state (p = 0.175) were not significant. Most of the leftover variation came from differences between hunting units, not between years. Adding mule deer did not improve the model, since the elk-only model and the full model had almost the same AICc (4616.7 vs. 4617.0).
+
+
+## Discussion:
+
+Elk harvest was a positive predictor of mountain lion harvest across game management units in Idaho and Montana, although the relationship was weak. In the linear model, elk harvest was only able to explain about 7% of the variation in lion harvest. That model treats every unit as independent year to year, so certain units that consistently have high harvest of both species inflate the relationship. The mixed model accounts for units and years that are repeated. 
+
+
+The elk model and the elk & mule deer model differed by 0.3 AICc units, showing that the addition of mule deer data did little to improve the model. 
+
+
+
+
+Our study uses harvest data as a stand in for population counts, but several confounding variables likely affect the accuracy of harvest data as a model for abundance. Importantly, harvest regulations differ between states and even different game management units within a state. In Montana harvest quotas cap the number of mountain lions that can be harvested in a unit each hunting season [@mtfwp_quotastatus]. Once the quota is filled the season is closed no matter how many mountain lions may remain. Units also differ by important variables like season length, and hound usage. Both elk and mule deer regulations vary unit by unit [@mtfwp_elk]. As a result, part of the relationship that we found may be a refelction of differing regulations across unit, county, or state lines. 
+
+Despite the potential cost reductions, elk harvest does not appear to be a reliable substitute for lion abundance monitoring, especially when compared to methods like genetic sampling. Future work could consider regulations with a mixed effect model. The accuracy of harvest counts as indicators of abundance should also be further considered.
+
+## Author Contributions: Jack: methods and results and helped with some of the code and some bibliography. Graham: introduction, first part of the code, discussion, part of the bibliography. Owen: helped with the code construction and integrating data code, mixed models 
+
+## AI Statement:
+
+Claude AI was used to compile harvest data from multiple states and years into one table.
+
+## References
