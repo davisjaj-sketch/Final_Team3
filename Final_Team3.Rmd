@@ -152,7 +152,9 @@ Our study uses harvest data as a stand in for population counts, but several con
 
 Despite the potential cost reductions, elk harvest does not appear to be a reliable substitute for lion abundance monitoring, especially when compared to methods like genetic sampling. Future work could consider regulations with a mixed effect model. The accuracy of harvest counts as indicators of abundance should also be further considered.
 
-## Author Contributions: Jack: methods and results and helped with some of the code and some bibliography. Graham: introduction, first part of the code, discussion, part of the bibliography. Owen: helped with the code construction and integrating data code, mixed models 
+## Author Contributions: 
+
+Jack: methods and results and helped with some of the code and some bibliography. Graham: introduction, first part of the code, discussion, part of the bibliography. Owen: helped with the code construction and integrating data code, mixed models 
 
 ## AI Statement:
 
