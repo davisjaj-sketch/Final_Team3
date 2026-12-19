@@ -1,6 +1,6 @@
 ---
 title: "Elk harvest as an index of mountain lion abundance in Idaho and Montana"
-author: "Team X: Owen Gibbs, Graham LeBlanc, Jack Davis"
+author: "Team 3: Owen Gibbs, Graham LeBlanc, Jack Davis"
 date: "12/18"
 output: html_document
 bibliography: BIOL3140.bib
